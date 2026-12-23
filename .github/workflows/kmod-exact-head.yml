@@ -1,0 +1,37 @@
+name: kmod trailer tests
+on:
+  push:
+    branches: ["tmp/ci-*"]
+env:
+  KDIR: any
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/kmod-project/kmod-ci:ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 79be2703e3cdfe58a1e4eb9073be4208f2c2a676
+          fetch-depth: 2
+      - name: Verify tested commit
+        run: test "$(git rev-parse HEAD)" = 79be2703e3cdfe58a1e4eb9073be4208f2c2a676
+      - name: Setup
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          apt-get update && apt-get install -y bats
+          meson setup --native-file build-dev.ini -Db_sanitize=none build
+          meson compile -C build
+      - name: Regression before fix
+        shell: bash
+        run: |
+          cp scripts/check-signed-off-by.sh /tmp/kmod-fixed-script
+          git show HEAD^:scripts/check-signed-off-by.sh > scripts/check-signed-off-by.sh
+          if meson test -C build --suite scripts check-link-trailers --print-errorlogs 2>&1 | tee /tmp/kmod-baseline.log; then
+            echo "Regression unexpectedly passed before the fix"; exit 1
+          fi
+          grep -q "rejects Link and recommends Reference FAIL" /tmp/kmod-baseline.log
+          cp /tmp/kmod-fixed-script scripts/check-signed-off-by.sh
+      - name: Run project tests on patch
+        run: meson test -C build --print-errorlogs
